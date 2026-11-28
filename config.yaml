@@ -1,0 +1,25 @@
+tag:
+  xy: [1.30, 0.45]        # tag position in the world frame (m)
+  size: 0.078             # printed tag width (m)
+  ids: [1, 2, 3]
+
+camera:
+  fx: 688.63              # focal length at 1280 px width (Phase 3 calibration)
+  width: 1280
+  offset: 0.1876          # camera is this far behind the front bumper (m)
+
+path:
+  length: 1.00            # straight run along +x (m)
+  v_cruise: 0.25          # m/s
+  v_min: 0.08             # m/s, final approach
+  slow_down: 0.35         # m, cosine slow-down zone
+  accel: 0.60             # m/s^2
+  brake_lead: 0.25        # s, stop early by this much travel to absorb coasting
+  settle: 0.40            # s, keep filtering while the robot coasts to rest
+  timeout: 25.0
+
+ekf:
+  q: [1.2e-6, 5.4e-7, 4.0e-7]   # per 20 ms step: x (m^2), y (m^2), heading (rad^2)
+  r: 2.7e-5                     # bearing variance (rad^2), sigma = 0.3 deg
+  p0: [1.0e-4, 1.0e-4, 1.0e-4]  # start uncertainty: 1 cm, 1 cm, 0.57 deg
+  gate: 16.0                    # reject a reading only if it is > 4 sigma and > 12 deg off
