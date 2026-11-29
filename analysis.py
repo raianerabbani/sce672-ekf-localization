@@ -40,6 +40,32 @@ def read_log(folder, name):
     return list(csv.DictReader(open(os.path.join(folder, name))))
 
 
+def rescale(rows, fx_log, fx):
+    """Bearings of a log recomputed with focal length fx (the log was written with fx_log)."""
+    out = []
+    for r in rows:
+        r = dict(r)
+        if r["measured_bearing_rad"]:
+            r["measured_bearing_rad"] = str(math.atan(fx_log * math.tan(float(r["measured_bearing_rad"])) / fx))
+        out.append(r)
+    return out
+
+
+def fit_fx(cfg, logs, fx_log):
+    """Focal length (px at the config width) that best matches the logged bearings to the bearings expected
+    from the odometry poses, after removing each run's camera yaw offset."""
+    f = make_filter(cfg)
+    runs = []
+    for rows in logs:
+        r = [x for x in rows if x["measured_bearing_rad"]]
+        h = [f.expected_bearing((float(x["odo_x_m"]), float(x["odo_y_m"]), float(x["odo_theta_rad"])))[0] for x in r]
+        u = [fx_log * math.tan(float(x["measured_bearing_rad"])) for x in r]   # pixels from the image centre
+        runs.append((np.array(u), np.array(h)))
+    grid = np.arange(400.0, 1200.0, 0.5)
+    cost = [sum(np.sum((v - v.mean()) ** 2) for v in (np.arctan(u / fx) - h for u, h in runs)) for fx in grid]
+    return float(grid[np.argmin(cost)])
+
+
 def replay(cfg, rows, start, propagate=True):
     """Run the filter on a recorded log. Returns the filter, the gain after every correction and the path."""
     f = make_filter(cfg, propagate)
@@ -81,10 +107,9 @@ def summary_stats(err):
     )
 
 
-def plot_paths(cfg, folder, trial, out, ref="tape"):
-    rows = read_log(folder, trial["log"])
+def plot_paths(cfg, rows, trial, out, ref="tape"):
     _, _, path = replay(cfg, rows, trial["start"])
-    fig, ax = plt.subplots(figsize=(6.4, 3.0))
+    fig, ax = plt.subplots(figsize=(6.4, 2.6))
     ax.axhline(0, color="grey", ls=":", lw=1, label="planned path")
     ax.plot([float(r["odo_x_m"]) for r in rows], [100 * float(r["odo_y_m"]) for r in rows], color=ODO, lw=1.6,
             label="odometry only")
@@ -98,12 +123,11 @@ def plot_paths(cfg, folder, trial, out, ref="tape"):
     plt.close(fig)
 
 
-def optional_investigation(cfg, folder, trial, out_png):
-    rows = read_log(folder, trial["log"])
+def optional_investigation(cfg, rows, trial, out_png):
     full, k_full, _ = replay(cfg, rows, trial["start"], propagate=True)
     frozen, k_frozen, _ = replay(cfg, rows, trial["start"], propagate=False)
     n = np.arange(1, len(k_full) + 1)
-    fig, ax = plt.subplots(figsize=(6.4, 3.0))
+    fig, ax = plt.subplots(figsize=(6.4, 2.6))
     ax.plot(n, k_full[:, GAIN], color=EKF_C, label="complete EKF")
     ax.plot(n, k_frozen[:, GAIN], "--", color=ODO, label="covariance propagation omitted")
     ax.set_xlabel("bearing reading number")
@@ -122,8 +146,19 @@ def optional_investigation(cfg, folder, trial, out_png):
 def run(folder="results", opt_trial=1, ref="tape", cfg_path="config.yaml"):
     cfg = load_config(cfg_path)
     data, trials = load_trials(folder)
+    fx, fx_log = cfg["camera"]["fx"], data.get("fx", cfg["camera"]["fx"])
+    raw = {t["trial"]: read_log(folder, t["log"]) for t in trials}
+    logs = {n: rescale(rows, fx_log, fx) for n, rows in raw.items()}
+
+    fit = dict(all=fit_fx(cfg, raw.values(), fx_log), loo_fx=[], loo_err=[])
+    for t in trials:          # focal length fitted on the other runs only, then tested on this one
+        fx_t = fit_fx(cfg, [rows for n, rows in raw.items() if n != t["trial"]], fx_log)
+        f, _, _ = replay(cfg, rescale(raw[t["trial"]], fx_log, fx_t), t["start"])
+        fit["loo_fx"].append(fx_t)
+        fit["loo_err"].append(math.dist(t[ref], f.x[:2]))
+
     for t in trials:          # EKF estimates are computed from the logged odometry and bearings
-        f, k, _ = replay(cfg, read_log(folder, t["log"]), t["start"])
+        f, k, _ = replay(cfg, logs[t["trial"]], t["start"])
         t.update(ekf=[f.x[0], f.x[1], math.degrees(f.x[2])], readings=len(k), align_readings=len(f.offsets),
                  camera_offset=math.degrees(f.offset),
                  sigma=[math.sqrt(f.P[0, 0]), math.sqrt(f.P[1, 1]), math.degrees(math.sqrt(f.P[2, 2]))])
@@ -132,15 +167,17 @@ def run(folder="results", opt_trial=1, ref="tape", cfg_path="config.yaml"):
     err = errors(trials, ref)
     stats = summary_stats(err)
     t_opt = next(t for t in trials if t["trial"] == opt_trial)
-    plot_paths(cfg, folder, t_opt, os.path.join(plots, "paths.pdf"), ref)
-    opt = optional_investigation(cfg, folder, t_opt, os.path.join(plots, "gain.pdf"))
-    json.dump(dict(stats=stats, trials=trials, optional=opt), open(os.path.join(folder, "analysis.json"), "w"), indent=2, default=float)
+    plot_paths(cfg, logs[opt_trial], t_opt, os.path.join(plots, "paths.pdf"), ref)
+    opt = optional_investigation(cfg, logs[opt_trial], t_opt, os.path.join(plots, "gain.pdf"))
+    json.dump(dict(stats=stats, fx_fit=fit, trials=trials, optional=opt), open(os.path.join(folder, "analysis.json"), "w"), indent=2, default=float)
     print(f"{'trial':>5} {'odo err':>8} {'EKF err':>8} {'ex':>7} {'ey':>7} {'sx':>6} {'sy':>6}   (cm)")
     for e in err:
         print(f"{e['trial']:5d} {100*e['odo']:8.2f} {100*e['ekf']:8.2f} {100*e['ex']:+7.2f} {100*e['ey']:+7.2f} "
               f"{100*e['sx']:6.2f} {100*e['sy']:6.2f}")
     print(f" mean {100*stats['odo']:8.2f} {100*stats['ekf']:8.2f}")
-    return cfg, data, trials, err, stats, opt
+    print(f"fx fitted on all runs {fit['all']:.1f} px; leave-one-out {min(fit['loo_fx']):.1f}-{max(fit['loo_fx']):.1f} px, "
+          f"EKF error {100 * np.mean(fit['loo_err']):.2f} cm")
+    return cfg, data, trials, err, stats, opt, fit, logs
 
 
 if __name__ == "__main__":

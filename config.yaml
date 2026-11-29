@@ -4,7 +4,7 @@ tag:
   ids: [1, 2, 3]
 
 camera:
-  fx: 688.63              # focal length at 1280 px width (Phase 3 calibration)
+  fx: 812.5               # focal length at 1280 px width, estimated from the logged runs (analysis.fit_fx)
   width: 1280
   offset: 0.1876          # camera is this far behind the front bumper (m)
 

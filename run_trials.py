@@ -92,7 +92,7 @@ def main():
     cfg = load_config()
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "summary.json")
-    summary = json.load(open(path)) if os.path.exists(path) else {"reference": "tape", "trials": []}
+    summary = json.load(open(path)) if os.path.exists(path) else {"reference": "tape", "fx": cfg["camera"]["fx"], "trials": []}
     bot = Robot()
     cam = TagCamera(bot, cfg["camera"]["fx"], cfg["camera"]["width"], cfg["tag"]["ids"])
     ekf = make_filter(cfg)
