@@ -5,8 +5,7 @@ An Extended Kalman Filter estimates the robot's pose `[x, y, theta]` (front-bump
 
 - **prediction** from wheel odometry and the IMU heading, with `P = F P F^T + Q` (13B.3)
 - **correction** from the camera bearing to the tag, with `K = P H^T (H P H^T + R)^-1` (13A.4) and `P = (I - K H) P` (13A.5)
-- **camera alignment**: bearings from the first 15 cm of each run only measure the camera's yaw offset, which is then subtracted from later bearings
-- **focal length**: estimated from the logged runs (`analysis.fit_fx`), since the camera was not calibrated beforehand
+- **focal length**: an effective value estimated from the logged runs (`analysis.fit_fx`); it also absorbs the camera's slight downward tilt
 
 ## Files
 

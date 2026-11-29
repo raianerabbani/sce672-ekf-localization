@@ -4,7 +4,7 @@ tag:
   ids: [1, 2, 3]
 
 camera:
-  fx: 812.5               # focal length at 1280 px width, estimated from the logged runs (analysis.fit_fx)
+  fx: 808.0               # effective focal length at 1280 px width (includes the camera's downward tilt), from analysis.fit_fx
   width: 1280
   offset: 0.1876          # camera is this far behind the front bumper (m)
 
@@ -22,5 +22,4 @@ ekf:
   q: [1.2e-6, 5.4e-7, 4.0e-7]   # per 20 ms step: x (m^2), y (m^2), heading (rad^2)
   r: 2.7e-5                     # bearing variance (rad^2), sigma = 0.3 deg
   p0: [1.0e-4, 1.0e-4, 1.0e-4]  # start uncertainty: 1 cm, 1 cm, 0.57 deg
-  align: 0.15                   # first 15 cm: bearings only measure the camera's yaw offset
   gate: 16.0                    # reject a reading only if it is > 4 sigma and > 12 deg off

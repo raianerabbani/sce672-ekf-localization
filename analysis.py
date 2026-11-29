@@ -28,7 +28,7 @@ def load_config(path="config.yaml"):
 def make_filter(cfg, propagate=True):
     e = cfg["ekf"]
     return BearingEKF(cfg["tag"]["xy"], cfg["camera"]["offset"], e["q"], e["r"], e["p0"],
-                      gate=e["gate"], align=e["align"], propagate=propagate)
+                      gate=e["gate"], propagate=propagate)
 
 
 def load_trials(folder):
@@ -53,7 +53,7 @@ def rescale(rows, fx_log, fx):
 
 def fit_fx(cfg, logs, fx_log):
     """Focal length (px at the config width) that best matches the logged bearings to the bearings expected
-    from the odometry poses, after removing each run's camera yaw offset."""
+    from the odometry poses."""
     f = make_filter(cfg)
     runs = []
     for rows in logs:
@@ -62,7 +62,7 @@ def fit_fx(cfg, logs, fx_log):
         u = [fx_log * math.tan(float(x["measured_bearing_rad"])) for x in r]   # pixels from the image centre
         runs.append((np.array(u), np.array(h)))
     grid = np.arange(400.0, 1200.0, 0.5)
-    cost = [sum(np.sum((v - v.mean()) ** 2) for v in (np.arctan(u / fx) - h for u, h in runs)) for fx in grid]
+    cost = [sum(np.sum((np.arctan(u / fx) - h) ** 2) for u, h in runs) for fx in grid]
     return float(grid[np.argmin(cost)])
 
 
@@ -159,8 +159,7 @@ def run(folder="results", opt_trial=1, ref="tape", cfg_path="config.yaml"):
 
     for t in trials:
         f, k, _ = replay(cfg, logs[t["trial"]], t["start"])
-        t.update(ekf=[f.x[0], f.x[1], math.degrees(f.x[2])], readings=len(k), align_readings=len(f.offsets),
-                 camera_offset=math.degrees(f.offset),
+        t.update(ekf=[f.x[0], f.x[1], math.degrees(f.x[2])], readings=len(k),
                  sigma=[math.sqrt(f.P[0, 0]), math.sqrt(f.P[1, 1]), math.degrees(math.sqrt(f.P[2, 2]))])
     plots = os.path.join(folder, "plots")
     os.makedirs(plots, exist_ok=True)
