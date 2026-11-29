@@ -151,13 +151,13 @@ def run(folder="results", opt_trial=1, ref="tape", cfg_path="config.yaml"):
     logs = {n: rescale(rows, fx_log, fx) for n, rows in raw.items()}
 
     fit = dict(all=fit_fx(cfg, raw.values(), fx_log), loo_fx=[], loo_err=[])
-    for t in trials:          # focal length fitted on the other runs only, then tested on this one
+    for t in trials:          # leave-one-out check of fx
         fx_t = fit_fx(cfg, [rows for n, rows in raw.items() if n != t["trial"]], fx_log)
         f, _, _ = replay(cfg, rescale(raw[t["trial"]], fx_log, fx_t), t["start"])
         fit["loo_fx"].append(fx_t)
         fit["loo_err"].append(math.dist(t[ref], f.x[:2]))
 
-    for t in trials:          # EKF estimates are computed from the logged odometry and bearings
+    for t in trials:
         f, k, _ = replay(cfg, logs[t["trial"]], t["start"])
         t.update(ekf=[f.x[0], f.x[1], math.degrees(f.x[2])], readings=len(k), align_readings=len(f.offsets),
                  camera_offset=math.degrees(f.offset),

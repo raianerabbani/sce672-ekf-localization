@@ -53,7 +53,7 @@ class BearingEKF:
 
     def update(self, z, use_gate=True):
         h, H = self.expected_bearing(self.x)
-        if self.travel < self.align:   # near the start mark odometry has hardly drifted, so z - h is the camera's yaw offset
+        if self.travel < self.align:   # start of the run: only measure the camera yaw offset
             self.offsets.append(wrap(z - h))
             self.offset = float(np.mean(self.offsets))
             return False
