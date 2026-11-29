@@ -1,5 +1,5 @@
 tag:
-  xy: [1.30, 0.45]        # tag position in the world frame (m)
+  xy: [1.50, 0.50]        # tag position in the world frame (m)
   size: 0.078             # printed tag width (m)
   ids: [1, 2, 3]
 
@@ -22,4 +22,5 @@ ekf:
   q: [1.2e-6, 5.4e-7, 4.0e-7]   # per 20 ms step: x (m^2), y (m^2), heading (rad^2)
   r: 2.7e-5                     # bearing variance (rad^2), sigma = 0.3 deg
   p0: [1.0e-4, 1.0e-4, 1.0e-4]  # start uncertainty: 1 cm, 1 cm, 0.57 deg
+  align: 0.15                   # first 15 cm: bearings only measure the camera's yaw offset
   gate: 16.0                    # reject a reading only if it is > 4 sigma and > 12 deg off

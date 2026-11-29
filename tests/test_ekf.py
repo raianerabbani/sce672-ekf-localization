@@ -27,6 +27,7 @@ def test_bearing_jacobian_matches_finite_difference():
 
 def test_covariance_grows_in_prediction_and_shrinks_in_correction():
     f = make_filter(CFG)
+    f.align = 0.0
     p0 = np.trace(f.P)
     f.predict(0.005, 0.0, 0.0, 0.02)
     p1 = np.trace(f.P)
@@ -61,7 +62,7 @@ class FakeRobot:
 
 
 class FakeCamera:
-    """Gives a new, exact bearing from the robot's pose every second time it is asked."""
+    """Gives a new bearing from the robot's pose every second time it is asked, with the camera turned by 3 deg."""
 
     def __init__(self, bot):
         self.bot, self.asked, self.bearing = bot, 0, None
@@ -70,7 +71,7 @@ class FakeCamera:
     def count(self):
         x, y, th = self.bot.pose
         l, (tx, ty) = CFG["camera"]["offset"], CFG["tag"]["xy"]
-        self.bearing = wrap(math.atan2(ty - (y - l * math.sin(th)), tx - (x - l * math.cos(th))) - th)
+        self.bearing = wrap(math.atan2(ty - (y - l * math.sin(th)), tx - (x - l * math.cos(th))) - th + math.radians(3))
         self.asked += 1
         return self.asked // 2
 
@@ -80,7 +81,8 @@ def test_live_trial_is_reproduced_by_replay():
     ekf = make_filter(CFG)
     rows, odo = run_trials.drive_trial(CFG, bot, FakeCamera(bot), ekf)
     log = [dict(zip(run_trials.COLUMNS, map(str, r))) for r in rows]
-    f, gains = replay(CFG, log, (0, 0, 0))
+    f, gains, _ = replay(CFG, log, (0, 0, 0))
+    assert abs(math.degrees(ekf.offset) - 3) < 0.1 and abs(ekf.x[1]) < 0.005
     assert abs(ekf.x[0] - CFG["path"]["length"]) < 0.05
     assert np.allclose(f.x, ekf.x, atol=1e-5) and np.allclose(f.P, ekf.P, rtol=1e-3)   # log is rounded
     assert len(gains) == ekf.readings > 20

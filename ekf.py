@@ -10,7 +10,7 @@ def wrap(a):
 class BearingEKF:
     """State [x, y, theta] of the front bumper. Prediction from odometry, correction from tag bearing."""
 
-    def __init__(self, tag, cam_offset, q, r, p0, dt=0.02, gate=16.0, propagate=True):
+    def __init__(self, tag, cam_offset, q, r, p0, dt=0.02, gate=16.0, align=0.0, propagate=True):
         self.tag = np.array(tag, float)
         self.cam = cam_offset          # camera distance behind the bumper (m)
         self.Q = np.diag(q)
@@ -18,6 +18,7 @@ class BearingEKF:
         self.P0 = np.diag(p0)
         self.dt = dt
         self.gate = gate
+        self.align = align             # camera yaw offset is measured over this first stretch of the run (m)
         self.propagate = propagate
         self.reset((0.0, 0.0, 0.0))
 
@@ -26,10 +27,12 @@ class BearingEKF:
         self.P = self.P0.copy()
         self.K = np.zeros(3)
         self.readings = 0
+        self.travel, self.offsets, self.offset = 0.0, [], 0.0
 
     def predict(self, dd, dn, dth, dt, moving=True):
         x, y, th = self.x
         c, s = math.cos(th), math.sin(th)
+        self.travel += math.hypot(dd, dn)
         self.x = np.array([x + dd * c - dn * s, y + dd * s + dn * c, wrap(th + dth)])
         if self.propagate and moving:
             F = np.array([[1, 0, -dd * s - dn * c],
@@ -50,6 +53,11 @@ class BearingEKF:
 
     def update(self, z, use_gate=True):
         h, H = self.expected_bearing(self.x)
+        if self.travel < self.align:   # near the start mark odometry has hardly drifted, so z - h is the camera's yaw offset
+            self.offsets.append(wrap(z - h))
+            self.offset = float(np.mean(self.offsets))
+            return False
+        z = wrap(z - self.offset)
         v = wrap(z - h)
         S = H @ self.P @ H + self.R
         if use_gate and self.gate > 0 and v * v / S > self.gate and abs(v) > math.radians(12):

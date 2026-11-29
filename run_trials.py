@@ -52,8 +52,8 @@ def drive_trial(cfg, bot, cam, ekf):
         ekf.predict(dd, dn, dth, dt, moving)
 
         new = cam.count != used
-        used = cam.count
-        accepted = new and ekf.update(cam.bearing)
+        used, b = cam.count, cam.bearing
+        accepted = new and ekf.update(b)
 
         if stop_at is None:
             v = speed_profile(p, p["length"] - ekf.x[0], v, dt)
@@ -64,7 +64,8 @@ def drive_trial(cfg, bot, cam, ekf):
                 bot.drive(v)
 
         sig = np.sqrt(np.diag(ekf.P))
-        z, h, inn = (f"{a:.6f}" for a in ekf.last) if accepted else ("", "", "")
+        z = f"{b:.6f}" if new else ""
+        h, inn = (f"{a:.6f}" for a in ekf.last[1:]) if accepted else ("", "")
         k = ekf.K if accepted else (0.0, 0.0, 0.0)
         rows.append([len(rows), f"{now - t0:.4f}", f"{dt:.5f}", int(moving), f"{dd:.7f}", f"{dn:.7f}", f"{dth:.7f}",
                      f"{x:.5f}", f"{y:.5f}", f"{th:.5f}", *(f"{a:.5f}" for a in ekf.x), *(f"{a:.5f}" for a in sig),

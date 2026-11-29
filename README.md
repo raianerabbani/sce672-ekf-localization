@@ -5,6 +5,7 @@ An Extended Kalman Filter estimates the robot's pose `[x, y, theta]` (front-bump
 
 - **prediction** from wheel odometry and the IMU heading, with `P = F P F^T + Q` (13B.3)
 - **correction** from the camera bearing to the tag, with `K = P H^T (H P H^T + R)^-1` (13A.4) and `P = (I - K H) P` (13A.5)
+- **camera alignment**: bearings from the first 15 cm of each run only measure the camera's yaw offset, which is then subtracted from later bearings
 
 ## Files
 
@@ -14,7 +15,7 @@ An Extended Kalman Filter estimates the robot's pose `[x, y, theta]` (front-bump
 | `ekf.py` | the filter |
 | `robot.py` | robot connection, wheel commands, odometry, tag bearing from the camera |
 | `run_trials.py` | runs one trial at a time and asks for the tape-measured final position |
-| `analysis.py` | results table, trajectory plot, and the optional investigation (no covariance propagation) |
+| `analysis.py` | runs the EKF on every logged trial, then the results table, trajectory plot and the optional investigation (no covariance propagation) |
 | `results/` | `summary.json` and one log per trial |
 
 ## Running
@@ -27,4 +28,4 @@ python3 -m pytest tests
 ```
 
 Coordinates: origin at the start mark, `x` along the path, `y` to the left, heading anticlockwise.
-The tag is at (1.30, 0.45) m.
+The tag is at (1.50, 0.50) m.

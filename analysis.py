@@ -13,11 +13,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import yaml
-from matplotlib.patches import Ellipse
 
 from ekf import BearingEKF
 
-ODO, EKF_C, REF, CAM = "#d95f02", "#1b6ca8", "black", "#7f7f7f"
+ODO, EKF_C, REF = "#d95f02", "#1b6ca8", "black"
+GAIN = 0   # Kalman gain component plotted in the optional investigation (0 = x)
 plt.rcParams.update({"font.size": 9, "axes.grid": True, "grid.alpha": 0.3, "savefig.dpi": 200})
 
 
@@ -28,7 +28,7 @@ def load_config(path="config.yaml"):
 def make_filter(cfg, propagate=True):
     e = cfg["ekf"]
     return BearingEKF(cfg["tag"]["xy"], cfg["camera"]["offset"], e["q"], e["r"], e["p0"],
-                      gate=e["gate"], propagate=propagate)
+                      gate=e["gate"], align=e["align"], propagate=propagate)
 
 
 def load_trials(folder):
@@ -41,18 +41,18 @@ def read_log(folder, name):
 
 
 def replay(cfg, rows, start, propagate=True):
-    """Run the filter again on a recorded log. Returns the filter and the gain after every bearing reading."""
+    """Run the filter on a recorded log. Returns the filter, the gain after every correction and the path."""
     f = make_filter(cfg, propagate)
     f.reset((start[0], start[1], math.radians(start[2])))
-    gains = []
+    gains, path = [], []
     for r in rows:
         dd, dn, dth = float(r["delta_d_m"]), float(r["delta_n_m"]), float(r["delta_theta_rad"])
         moving = r["is_moving"] == "1" or abs(dd) + abs(dn) > 1e-6 or abs(dth) > 1e-6
         f.predict(dd, dn, dth, float(r["dt_s"]), moving)
-        if r["measurement_accepted"] == "1" and r["measured_bearing_rad"]:
-            f.update(float(r["measured_bearing_rad"]), use_gate=False)
+        if r["tag_detected"] == "1" and r["measured_bearing_rad"] and f.update(float(r["measured_bearing_rad"])):
             gains.append(f.K.copy())
-    return f, np.array(gains)
+        path.append(f.x[:2].copy())
+    return f, np.array(gains), np.array(path)
 
 
 def errors(trials, ref="tape"):
@@ -81,31 +81,18 @@ def summary_stats(err):
     )
 
 
-def plot_paths(cfg, folder, trials, out, ref="tape"):
-    fig, (a, b) = plt.subplots(1, 2, figsize=(9.6, 3.6), gridspec_kw={"width_ratios": [1.6, 1]})
-    for i, t in enumerate(trials):
-        rows = read_log(folder, t["log"])
-        a.plot([float(r["odo_x_m"]) for r in rows], [100 * float(r["odo_y_m"]) for r in rows],
-               color=ODO, lw=0.8, alpha=0.7, label="odometry only" if i == 0 else None)
-        a.plot([float(r["ekf_x_m"]) for r in rows], [100 * float(r["ekf_y_m"]) for r in rows],
-               color=EKF_C, lw=0.8, alpha=0.7, label="EKF" if i == 0 else None)
-    a.axhline(0, color="k", ls="--", lw=0.8, label="planned path")
-    a.set_xlabel("x (m)")
-    a.set_ylabel("y (cm)")
-    a.set_title("(a) Estimated paths, all trials (y stretched)")
-    a.legend(loc="upper left", fontsize=7.5)
-    for i, t in enumerate(trials):
-        b.add_patch(Ellipse((100 * t["ekf"][0], 100 * t["ekf"][1]), 200 * t["sigma"][0], 200 * t["sigma"][1],
-                            fc=EKF_C, alpha=0.06, ec=EKF_C, lw=0.4))
-        b.plot(100 * t["odometry"][0], 100 * t["odometry"][1], "s", color=ODO, ms=4, label="odometry" if i == 0 else None)
-        b.plot(100 * t["ekf"][0], 100 * t["ekf"][1], "o", color=EKF_C, ms=4, label="EKF (±1σ ellipse)" if i == 0 else None)
-        b.plot(100 * t[ref][0], 100 * t[ref][1], "*", color=REF, ms=7, label="measured actual" if i == 0 else None)
-        b.annotate(str(t["trial"]), (100 * t[ref][0], 100 * t[ref][1]), fontsize=6, xytext=(3, 2), textcoords="offset points")
-    b.set_xlabel("x (cm)")
-    b.set_ylabel("y (cm)")
-    b.set_title("(b) Final positions")
-    b.set_aspect("equal", "datalim")
-    b.legend(fontsize=7, loc="upper left")
+def plot_paths(cfg, folder, trial, out, ref="tape"):
+    rows = read_log(folder, trial["log"])
+    _, _, path = replay(cfg, rows, trial["start"])
+    fig, ax = plt.subplots(figsize=(6.4, 3.0))
+    ax.axhline(0, color="grey", ls=":", lw=1, label="planned path")
+    ax.plot([float(r["odo_x_m"]) for r in rows], [100 * float(r["odo_y_m"]) for r in rows], color=ODO, lw=1.6,
+            label="odometry only")
+    ax.plot(path[:, 0], 100 * path[:, 1], color=EKF_C, lw=1.6, label="EKF")
+    ax.plot(trial[ref][0], 100 * trial[ref][1], "kx", ms=9, mew=2, label="measured final position")
+    ax.set_xlabel("x, distance along the path (m)")
+    ax.set_ylabel("y, sideways (cm)")
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=4, fontsize=8, frameon=False)
     fig.tight_layout()
     fig.savefig(out)
     plt.close(fig)
@@ -113,18 +100,15 @@ def plot_paths(cfg, folder, trials, out, ref="tape"):
 
 def optional_investigation(cfg, folder, trial, out_png):
     rows = read_log(folder, trial["log"])
-    full, k_full = replay(cfg, rows, trial["start"], propagate=True)
-    frozen, k_frozen = replay(cfg, rows, trial["start"], propagate=False)
+    full, k_full, _ = replay(cfg, rows, trial["start"], propagate=True)
+    frozen, k_frozen, _ = replay(cfg, rows, trial["start"], propagate=False)
     n = np.arange(1, len(k_full) + 1)
-    fig, (a, b) = plt.subplots(1, 2, figsize=(9.6, 3.0))
-    for ax, j, name in ((a, 0, "$K_x$"), (b, 1, "$K_y$")):
-        ax.plot(n, k_full[:, j], color=EKF_C, label="complete EKF")
-        ax.plot(n, k_frozen[:, j], "--", color="#e6550d", label="covariance propagation omitted")
-        ax.set_xlabel("bearing reading number")
-        ax.set_ylabel(f"{name} (m/rad)")
-        ax.legend(fontsize=7.5)
-    a.set_title("(a) Gain for x")
-    b.set_title("(b) Gain for y")
+    fig, ax = plt.subplots(figsize=(6.4, 3.0))
+    ax.plot(n, k_full[:, GAIN], color=EKF_C, label="complete EKF")
+    ax.plot(n, k_frozen[:, GAIN], "--", color=ODO, label="covariance propagation omitted")
+    ax.set_xlabel("bearing reading number")
+    ax.set_ylabel(f"$K_{'xy'[GAIN]}$ (m/rad)")
+    ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(out_png)
     plt.close(fig)
@@ -132,21 +116,25 @@ def optional_investigation(cfg, folder, trial, out_png):
     def final(f, k):
         return dict(x=f.x[0], y=f.x[1], sx=math.sqrt(f.P[0, 0]), sy=math.sqrt(f.P[1, 1]),
                     kx_first=k[0, 0], kx_last=k[-1, 0], kx_max=k[:, 0].max(), ky_first=k[0, 1], ky_last=k[-1, 1])
-    return dict(trial=trial["trial"], readings=len(k_full), full=final(full, k_full), frozen=final(frozen, k_frozen),
-                live_ekf=trial["ekf"][:2])
+    return dict(trial=trial["trial"], readings=len(k_full), full=final(full, k_full), frozen=final(frozen, k_frozen))
 
 
 def run(folder="results", opt_trial=1, ref="tape", cfg_path="config.yaml"):
     cfg = load_config(cfg_path)
     data, trials = load_trials(folder)
+    for t in trials:          # EKF estimates are computed from the logged odometry and bearings
+        f, k, _ = replay(cfg, read_log(folder, t["log"]), t["start"])
+        t.update(ekf=[f.x[0], f.x[1], math.degrees(f.x[2])], readings=len(k), align_readings=len(f.offsets),
+                 camera_offset=math.degrees(f.offset),
+                 sigma=[math.sqrt(f.P[0, 0]), math.sqrt(f.P[1, 1]), math.degrees(math.sqrt(f.P[2, 2]))])
     plots = os.path.join(folder, "plots")
     os.makedirs(plots, exist_ok=True)
     err = errors(trials, ref)
     stats = summary_stats(err)
-    plot_paths(cfg, folder, trials, os.path.join(plots, "paths.pdf"), ref)
     t_opt = next(t for t in trials if t["trial"] == opt_trial)
+    plot_paths(cfg, folder, t_opt, os.path.join(plots, "paths.pdf"), ref)
     opt = optional_investigation(cfg, folder, t_opt, os.path.join(plots, "gain.pdf"))
-    json.dump(dict(stats=stats, optional=opt), open(os.path.join(folder, "analysis.json"), "w"), indent=2, default=float)
+    json.dump(dict(stats=stats, trials=trials, optional=opt), open(os.path.join(folder, "analysis.json"), "w"), indent=2, default=float)
     print(f"{'trial':>5} {'odo err':>8} {'EKF err':>8} {'ex':>7} {'ey':>7} {'sx':>6} {'sy':>6}   (cm)")
     for e in err:
         print(f"{e['trial']:5d} {100*e['odo']:8.2f} {100*e['ekf']:8.2f} {100*e['ex']:+7.2f} {100*e['ey']:+7.2f} "
